@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <defs>
+    <pattern id="grain" width="28" height="28" patternUnits="userSpaceOnUse">
+      <circle cx="3" cy="5" r="0.8" fill="#213c33" opacity="0.08"/>
+      <circle cx="19" cy="16" r="0.7" fill="#213c33" opacity="0.06"/>
+      <circle cx="11" cy="25" r="0.6" fill="#df6a45" opacity="0.07"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="630" fill="#f2ede2"/>
+  <rect width="1200" height="630" fill="url(#grain)"/>
+  <circle cx="1060" cy="80" r="250" fill="#dce5d3" opacity="0.8"/>
+  <circle cx="1110" cy="545" r="190" fill="#df6a45" opacity="0.12"/>
+
+  <g transform="translate(76,64)">
+    <rect width="60" height="60" rx="17" fill="#213c33"/>
+    <path d="M19 21h20a10 10 0 0 1 0 20H26" fill="none" stroke="#f2ede2" stroke-width="5" stroke-linecap="round"/>
+    <path d="M26 15l-7 6 7 6" fill="none" stroke="#df6a45" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="80" y="41" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="700" fill="#213c33">Revisit</text>
+  </g>
+
+  <text x="76" y="232" font-family="Georgia, 'Times New Roman', serif" font-size="88" font-weight="700" fill="#213c33" letter-spacing="-2">Study it once.</text>
+  <text x="76" y="330" font-family="Georgia, 'Times New Roman', serif" font-size="88" font-weight="700" font-style="italic" fill="#df6a45" letter-spacing="-2">Revisit it right.</text>
+  <text x="80" y="392" font-family="'Segoe UI', Arial, sans-serif" font-size="27" fill="#3f554c">The exam planner that schedules interleaved, spaced recall —</text>
+  <text x="80" y="430" font-family="'Segoe UI', Arial, sans-serif" font-size="27" fill="#3f554c">built around your confidence, not just your to-do list.</text>
+
+  <g transform="translate(80,498)">
+    <rect width="266" height="52" rx="26" fill="#213c33"/>
+    <text x="133" y="34" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="21" font-weight="600" fill="#f8f4ea">Spaced revisits</text>
+    <rect x="282" width="286" height="52" rx="26" fill="#fbf8f1" stroke="#cfc7b6" stroke-width="2"/>
+    <text x="425" y="34" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="21" font-weight="600" fill="#213c33">Interleaved by subject</text>
+    <rect x="584" width="190" height="52" rx="26" fill="#fbf8f1" stroke="#cfc7b6" stroke-width="2"/>
+    <text x="679" y="34" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="21" font-weight="600" fill="#213c33">Local-first</text>
+  </g>
+
+  <g transform="translate(836,170) rotate(4)">
+    <rect width="290" height="310" rx="26" fill="#213c33"/>
+    <text x="28" y="48" font-family="'Segoe UI', Arial, sans-serif" font-size="15" font-weight="700" letter-spacing="2.2" fill="#df6a45">NEXT UP · REVISIT 2</text>
+    <text x="28" y="104" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="700" fill="#f8f4ea">Deadlock &amp;</text>
+    <text x="28" y="148" font-family="Georgia, 'Times New Roman', serif" font-size="38" font-weight="700" fill="#f8f4ea">scheduling</text>
+    <text x="28" y="184" font-family="'Segoe UI', Arial, sans-serif" font-size="18" fill="#c9d5cd">Operating Systems · 25 min</text>
+    <line x1="28" y1="210" x2="262" y2="210" stroke="#48645a" stroke-width="1.5"/>
+    <text x="28" y="242" font-family="'Segoe UI', Arial, sans-serif" font-size="15" font-weight="600" fill="#c9d5cd">TODAY</text>
+    <text x="28" y="274" font-family="Georgia, 'Times New Roman', serif" font-size="25" fill="#f8f4ea">9:00 AM</text>
+    <rect x="184" y="250" width="78" height="36" rx="18" fill="#df6a45"/>
+    <text x="223" y="274" text-anchor="middle" font-family="'Segoe UI', Arial, sans-serif" font-size="15" font-weight="700" fill="#fffaf2">Recall</text>
+  </g>
+</svg>
