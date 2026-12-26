@@ -13,7 +13,7 @@
 
 Revisit is a local-first exam planner that turns a list of topics into short, interleaved active-recall sessions, then reshapes the plan around how each recall actually felt. Add a topic, rate how well you knew it, pick how much energy you have today, and get a study rhythm for today and the next two weeks.
 
-The GitHub Pages workflow is configured to publish the demo from `main` when Pages is enabled for the repository. If it is not live yet, run the app locally with the [quick start](#quick-start).
+Live demo: [revantdave21.github.io/revisit](https://revantdave21.github.io/revisit/). The GitHub Pages workflow publishes the demo from `main`, and it can also be run locally with the [quick start](#quick-start).
 
 ![Revisit Today dashboard showing the next recall session, energy selector and weekly study stats](docs/screenshots/today.png)
 
@@ -184,7 +184,7 @@ The app was also exercised in headless Chrome at 1440, 1280, 1024, 768, 390 and 
 
 ## Deployment
 
-The `Deploy to GitHub Pages` workflow runs on pushes to `main` and by manual dispatch. It uses Node 22, runs `npm ci`, `npm test` and `npm run build`, uploads `dist/`, and deploys with `actions/deploy-pages`. For a fork, enable **Settings &rarr; Pages &rarr; Build and deployment &rarr; GitHub Actions** and update the repository links in `README.md`, `index.html` and `vite.config.ts` if your Pages base path differs.
+The `Deploy to GitHub Pages` workflow runs on pushes to `main` and by manual dispatch. It uses Node 22, runs `npm ci`, `npm test` and `npm run build`, uploads `dist/`, and deploys with `actions/deploy-pages` to [revantdave21.github.io/revisit](https://revantdave21.github.io/revisit/). For a fork, enable **Settings &rarr; Pages &rarr; Build and deployment &rarr; GitHub Actions** and update the repository links in `README.md`, `index.html` and `vite.config.ts` if your Pages base path differs.
 
 ## Known limitations and roadmap
 

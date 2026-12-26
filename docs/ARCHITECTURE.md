@@ -5,7 +5,7 @@
 
 This document describes the system as implemented in this repository. It is written for a developer joining the project or reviewing it as a portfolio piece: what the product optimises for, how data moves through the app, exactly how the scheduler behaves, where the boundaries and failure modes are, and what is intentionally out of scope. Companion documents: [`README.md`](../README.md) for setup and user-facing usage, and [`docs/REVIEW-ARCHITECT.md`](REVIEW-ARCHITECT.md) for the architecture review and known defects found while verifying this description.
 
-Verified baseline at the time of writing: `npm test` passes **6 test files / 205 tests**, and `npm run build` succeeds (`tsc -b && vite build`). The five review findings fixed after the first draft (A-1 to A-5) are reflected throughout this document; see the post-review status addendum in [`docs/REVIEW-ARCHITECT.md`](REVIEW-ARCHITECT.md).
+Verified baseline at the time of writing: `npm test` passes **6 test files / 205 tests**, and `npm run build` succeeds (`tsc -b && vite build`). The defects fixed during the review (A-1, A-2, A-3, the original A-4, and A-5) are reflected as fixed throughout this document; the remaining findings are listed in section 13.2 and detailed in [`docs/REVIEW-ARCHITECT.md`](REVIEW-ARCHITECT.md).
 
 ---
 
@@ -238,7 +238,7 @@ The scheduler is a **priority-aware round-robin heuristic**, not SM-2 or FSRS. I
 
 ### 5.1 Energy, block duration, and daily capacity
 
-Configured in `src/lib/engine.ts:14-23`:
+Configured in `src/lib/engine.ts:14-26`:
 
 | Energy | Block duration | Budget multiplier |
 | --- | --- | --- |
@@ -250,8 +250,8 @@ Configured in `src/lib/engine.ts:14-23`:
 capacity = clamp(round(dailyMinutes * energyFactor / blockDuration), 1, 8)
 ```
 
-- `getBlockDuration(energy)` returns the block length (`engine.ts:33-35`).
-- `getBlockCount(dailyMinutes, energy)` computes capacity and clamps it to **1..8 blocks per day** (`MIN_BLOCKS_PER_DAY = 1`, `MAX_BLOCKS_PER_DAY = 8`; `engine.ts:19-20, 38-45`).
+- `getBlockDuration(energy)` returns the block length (`engine.ts:35-37`).
+- `getBlockCount(dailyMinutes, energy)` computes capacity and clamps it to **1..8 blocks per day** (`MIN_BLOCKS_PER_DAY = 1`, `MAX_BLOCKS_PER_DAY = 8`; `engine.ts:19-20, 40-47`).
 - Each generated session on a day lasts `blockDuration` minutes.
 - Sessions are laid out contiguously from `startTime` with a **5-minute gap** (`SESSION_GAP_MINUTES = 5`). The slot index is the number of sittings already on that date (preserved plus newly placed), so regenerated sittings never collide with completed ones:
   `startMinute = timeStringToMinutes(startTime) + slotIndex * (blockDuration + 5)`. The index assumes equal block lengths, so one low-severity edge case remains open (**A-4 residual**): completing a longer sitting (e.g. Deep, 35 min) and switching to a shorter energy (Light, 15 min) on the same day lets the first regenerated slot start before the preserved sitting ends.
@@ -259,7 +259,7 @@ capacity = clamp(round(dailyMinutes * energyFactor / blockDuration), 1, 8)
 
 ### 5.2 Spaced revisit gaps
 
-`getRevisitGaps(difficulty, confidence)` (`engine.ts:52-57`):
+`getRevisitGaps(difficulty, confidence)` (`engine.ts:54-57`):
 
 ```text
 base = clamp(round(1 + (difficulty - confidence) * 0.6), 1, 4)
@@ -283,9 +283,9 @@ The formula is authoritative; the table is only a sanity check. Differences in d
 Given `today` and optional `horizonDays = 14`:
 
 - **Horizon:** the loop visits `today + offset` for `offset = 0..horizonDays` **inclusive** (`earliest > horizonEnd` cutoffs use `horizonEnd = addDays(today, horizonDays)`). With the default `DEFAULT_HORIZON_DAYS = 14`, the horizon is **15 calendar dates**: `today` through `today + 14`.
-- **Active topics:** `!topic.archived && topic.examDate >= today` (`engine.ts:97`). Archived topics and topics whose exam is already before `today` get no new sessions.
-- **Preserved sessions:** a session is preserved verbatim if `session.completed || session.date < today` (`engine.ts:88`). This keeps all completed history (including a future-dated completed session) and all past-dated sessions, completed or not. Incomplete sessions dated today or later are discarded and regenerated.
-- **Preserved repairs:** the `repairFor` ids of preserved sessions are collected in `preservedRepairIds` (`engine.ts:92-95`), so a check-in that already owns a preserved repair is not scheduled again.
+- **Active topics:** `!topic.archived && topic.examDate >= today` (`engine.ts:134`). Archived topics and topics whose exam is already before `today` get no new sessions.
+- **Preserved sessions:** a session is preserved verbatim if `session.completed || session.date < today` (`engine.ts:121`). This keeps all completed history (including a future-dated completed session) and all past-dated sessions, completed or not. Incomplete sessions dated today or later are discarded and regenerated.
+- **Preserved repairs:** the `repairFor` ids of preserved sessions are collected in `preservedRepairIds` (`engine.ts:129-132`), so a check-in that already owns a preserved repair is not scheduled again.
 - **Per-day topic locking:** `usedTopicsByDate` is seeded with the topics of preserved sessions on each preserved date. On a generated day, a topic that already has a preserved session is ineligible for a second session, and each newly placed session marks its topic used for that day.
 - **Unique ids:** every generated candidate id is allocated by `createSessionIdAllocator(today, preserved)`, seeded with the ids of all preserved sessions. A candidate keeps its canonical id (e.g. `ses_${topic.id}_learn_1`) when it is free; on collision the allocator appends `_${YYYYMMDD}` for the run's `today`, then `_2`, `_3`, … until unique. This closes the former **A-1** duplicate-id defect while staying deterministic for a given `today`.
 
@@ -295,14 +295,14 @@ Three kinds of candidates are built before any day is filled.
 
 #### First learn candidate
 
-For an active topic with **no completed learn session**, the engine emits a learn candidate with canonical id `ses_${topic.id}_learn_1` (allocator-deduplicated), with `earliest = today`, if `today <= topic.examDate` and `today <= horizonEnd` (`engine.ts:135-145`). Incomplete learn sessions do not count as completed progress, so a missed learn is offered again.
+For an active topic with **no completed learn session**, the engine emits a learn candidate with canonical id `ses_${topic.id}_learn_1` (allocator-deduplicated), with `earliest = today`, if `today <= topic.examDate` and `today <= horizonEnd` (`engine.ts:172-182`). Incomplete learn sessions do not count as completed progress, so a missed learn is offered again.
 
 #### Regular revisit candidates
 
-For an active topic with at least one completed learn session (`engine.ts:103-134`):
+For an active topic with at least one completed learn session (`engine.ts:146-171`):
 
-1. **Anchor date** = the latest date among completed `kind === 'learn'` sessions (`anchorDate`, `engine.ts:109-113`). A learn completed today becomes the anchor immediately.
-2. `completedRegular` = count of completed sessions with `kind === 'revisit'` and **no** `repairFor` (`engine.ts:115-117`). Repairs do not advance the regular pass counter.
+1. **Anchor date** = the latest date among completed `kind === 'learn'` sessions (`anchorDate`, `engine.ts:147-150`). A learn completed today becomes the anchor immediately.
+2. `completedRegular` = count of completed sessions with `kind === 'revisit'` and **no** `repairFor` (`engine.ts:152-154`). Repairs do not advance the regular pass counter.
 3. For `i = completedRegular .. 2` (three passes total):
    - `pass = i + 2` (so passes 2, 3, 4).
    - `target = addDays(anchorDate, gaps[i])`.
@@ -312,7 +312,7 @@ For an active topic with at least one completed learn session (`engine.ts:103-13
 
 #### Repair candidates
 
-From every `checkIn` (`engine.ts:148-170`):
+From every `checkIn` (`engine.ts:186-205`):
 
 - Skip unless the topic is active and `preservedRepairIds` does **not** already contain `checkIn.id`.
 - Delay by recall: `again` → **1 day**, `shaky` → **2 days** (`REPAIR_DELAYS`).
@@ -322,9 +322,9 @@ From every `checkIn` (`engine.ts:148-170`):
 
 ### 5.5 Priority and tie-breaking
 
-Every candidate gets `priorityScore = topic.difficulty * (6 - topic.confidence)` (`engine.ts:72-74`). Harder topics and lower-confidence topics score higher, ranging from `1 * (6 - 5) = 1` to `5 * (6 - 1) = 25`.
+Every candidate gets `priorityScore = topic.difficulty * (6 - topic.confidence)` (`engine.ts:74-76`). Harder topics and lower-confidence topics score higher, ranging from `1 * (6 - 5) = 1` to `5 * (6 - 1) = 25`.
 
-Within a subject queue, candidates are ordered by `compareCandidates` (`engine.ts:211-221`):
+Within a subject queue, candidates are ordered by `compareCandidates` (`engine.ts:250-260`):
 
 | Order | Key | Direction |
 | --- | --- | --- |
@@ -335,7 +335,7 @@ Within a subject queue, candidates are ordered by `compareCandidates` (`engine.t
 | 5 | `pass` | Lower first |
 | 6 | Candidate `id` | `localeCompare` ascending |
 
-Tier definitions (`engine.ts:202-209`):
+Tier definitions (`engine.ts:242-248`):
 
 - **Repair** — any candidate with `isRepair: true` (tier 0, highest priority).
 - **Overdue revisit** — a regular revisit whose `target < day` (tier 1).
@@ -346,14 +346,14 @@ Because Tier 0–3 are compared only *inside* a subject's queue, an overdue revi
 
 ### 5.6 Day loop, round-robin interleaving, and capacity
 
-For each date `day` from `today` through `horizonEnd` (`engine.ts:188-272`):
+For each date `day` from `today` through `horizonEnd` (`engine.ts:227-328`):
 
 1. **Study-day filter:** skip the day if `studyDays` contains valid day numbers and the day's weekday is not in the set. If the set is empty (not normally reachable through validated settings), every day is allowed.
-2. **Eligible candidates:** `remaining` candidates satisfying `earliest <= day <= topic.examDate` and whose topic is not already used on `day` (`engine.ts:197-199`). If none, the day is left empty.
-3. **Build subject queues:** group eligible candidates by `topic.subject`; sort subject keys alphabetically with `localeCompare`; sort each queue with `compareCandidates` (`engine.ts:223-230`).
+2. **Eligible candidates:** `remaining` candidates satisfying `earliest <= day <= topic.examDate` and whose topic is not already used on `day` (`engine.ts:236-238`). If none, the day is left empty.
+3. **Build subject queues:** group eligible candidates by `topic.subject`; sort subject keys alphabetically with `localeCompare`; sort each queue with `compareCandidates` (`engine.ts:262-269`).
 4. **Round-robin placement:** count preserved sittings already on `day` as `preservedOnDay` (`preservedCountByDate`). The day has `remainingCapacity = max(0, capacity - preservedOnDay)` free blocks starting at slot index `preservedOnDay`. Repeatedly cycle through the sorted subjects; on each subject visit, pick the first candidate in that subject's queue that is not already placed and whose topic has not been used today. The first pick of each cycle therefore gives every eligible subject one slot before any subject can receive a second, capacity permitting.
 5. **Emit session:** on each pick, create an incomplete session with `startMinute = dayStartMinute + (preservedOnDay + placedToday) * (duration + SESSION_GAP_MINUTES)`, duration `getBlockDuration(energy)`, pass, kind, and optional `repairFor`. If `startMinute + duration > 1440`, stop placing for `day` (unfilled candidates remain eligible for later days). Otherwise mark the candidate placed and its topic used, increment `placedToday`, and keep cycling until `placedToday === remainingCapacity` or a full cycle adds nothing.
-6. **Consume candidates:** after the day, remove placed candidates from `remaining` (`engine.ts:269-271`). Unplaced candidates stay eligible for later days.
+6. **Consume candidates:** after the day, remove placed candidates from `remaining` (`engine.ts:325-327`). Unplaced candidates stay eligible for later days.
 
 Because a topic is added to `usedTopics` when placed, **at most one session per topic per day** is generated, even with spare capacity. Empty capacity is left unfilled when no eligible candidates remain.
 
@@ -364,7 +364,7 @@ Boundary rules enforced by this loop:
 
 ### 5.7 Output, invariants, and determinism
 
-The engine returns `[...preserved, ...planned]` sorted by `date` ascending, then `startMinute` ascending, then `id.localeCompare` (`engine.ts:274-278`).
+The engine returns `[...preserved, ...planned]` sorted by `date` ascending, then `startMinute` ascending, then `id.localeCompare` (`engine.ts:330-334`).
 
 - **No clock/randomness:** `generateSchedule` takes `today` explicitly and does not call `Date.now()`, `Math.random()`, or any I/O. Repeated calls with equal inputs return deep-equal output.
 - **Immutability:** preserved sessions are returned by reference; newly generated sessions are new objects with only the base fields (plus `repairFor` for repairs, and no `started` field).
@@ -431,10 +431,10 @@ Why the placement looks like this:
 
 | Function | Contract |
 | --- | --- |
-| `getStudyStats(sessions, _today?)` (`engine.ts:282-308`) | Considers **completed sessions only**. `sessionsCompleted` = their count; `totalMinutes` = sum of `actualMinutes ?? duration`; counts `nailed`, `shaky`, `again` from `Session.recall`; `recallRate = null` when no recalls exist, otherwise `round(100 * nailed / (nailed + shaky + again))`; `activeDays` = distinct completed session dates. `_today` is accepted for API symmetry and unused. |
-| `getSubjectProgress(topics, sessions, _checkIns)` (`engine.ts:323-371`) | Ignores archived topics and sessions for unknown topics. `planned` counts every `kind === 'revisit'` session for active topics (including repairs); `completed` counts the completed subset; `avgConfidence` is rounded to one decimal; result sorted by subject. `_checkIns` is unused. |
-| `getNextExam(topics, today)` (`engine.ts:377-388`) | Among non-archived topics with `examDate >= today`, earliest `examDate`; ties break by lower `confidence`, then name, then id. Returns the original `Topic` object or `null`. |
-| `updateConfidenceAfterRecall(topic, recall)` (`engine.ts:394-398`) | Immutable update: `nailed` `+1`, `shaky` `-1`, `again` `-2`, clamped to `1..5`. |
+| `getStudyStats(sessions, _today?)` (`engine.ts:338-364`) | Considers **completed sessions only**. `sessionsCompleted` = their count; `totalMinutes` = sum of `actualMinutes ?? duration`; counts `nailed`, `shaky`, `again` from `Session.recall`; `recallRate = null` when no recalls exist, otherwise `round(100 * nailed / (nailed + shaky + again))`; `activeDays` = distinct completed session dates. `_today` is accepted for API symmetry and unused. |
+| `getSubjectProgress(topics, sessions, _checkIns)` (`engine.ts:379-427`) | Ignores archived topics and sessions for unknown topics. `planned` counts every `kind === 'revisit'` session for active topics (including repairs); `completed` counts the completed subset; `avgConfidence` is rounded to one decimal; result sorted by subject. `_checkIns` is unused. |
+| `getNextExam(topics, today)` (`engine.ts:433-444`) | Among non-archived topics with `examDate >= today`, earliest `examDate`; ties break by lower `confidence`, then name, then id. Returns the original `Topic` object or `null`. |
+| `updateConfidenceAfterRecall(topic, recall)` (`engine.ts:450-454`) | Immutable update: `nailed` `+1`, `shaky` `-1`, `again` `-2`, clamped to `1..5`. |
 
 ---
 
@@ -469,19 +469,19 @@ sequenceDiagram
   A-->>L: close modal + toast
 ```
 
-Details (`src/components/CheckInModal.tsx`, `src/App.tsx:249-308`):
+Details (`src/components/CheckInModal.tsx`, `src/App.tsx:264-323`):
 
 - **Modal flow:** a 60-second countdown (`TOTAL_SECONDS = 60`) with pause/reset, a private scratchpad textarea (never saved), then three recall choices. `Nailed it` means clean retrieval; `Shaky` and `Again` are the two unstable outcomes. Minutes must be an integer `1..180`.
-- **Confidence update:** every outcome, including `Nailed it`, updates the topic via `updateConfidenceAfterRecall` (`App.tsx:260-262`). So a clean recall raises confidence by 1 (up to 5), which can lengthen future revisit gaps when the next plan is generated.
-- **Check-in persistence:** only `shaky` and `again` append a `CheckIn` (`App.tsx:264-276`). `nailed` leaves `checkIns` unchanged and therefore produces no repair.
-- **Completion:** the session object is copied with `completed: true`, `completedAt: new Date().toISOString()`, `recall`, and `actualMinutes` (`App.tsx:278-288`).
+- **Confidence update:** every outcome, including `Nailed it`, updates the topic via `updateConfidenceAfterRecall` (`App.tsx:275-277`). So a clean recall raises confidence by 1 (up to 5), which can lengthen future revisit gaps when the next plan is generated.
+- **Check-in persistence:** only `shaky` and `again` append a `CheckIn` (`App.tsx:279-291`). `nailed` leaves `checkIns` unchanged and therefore produces no repair.
+- **Completion:** the session object is copied with `completed: true`, `completedAt: new Date().toISOString()`, `recall`, and `actualMinutes` (`App.tsx:293-303`).
 - **Replan:** `replan(...)` runs on the combined state. The just-completed session is now preserved history (it is completed and, for a same-day check-in, also dated today). It acts as the anchor for revisits if it was a learn, counts toward `completedRegular` if it was a regular revisit, or satisfies `preservedRepairIds` if it was a repair.
 - **Repair scheduling:**
   - `Again` → repair candidate due `today + 1`, earliest `max(due, today)`.
   - `Shaky` → repair candidate due `today + 2`, earliest `max(due, today)`.
   - A repair is skipped if it falls after the topic's exam date or the scheduling horizon. Because the engine includes today's date in the horizon, a due date inside the next `horizonDays` days is visible; the horizon ends at `today + 14` inclusive.
-- **Toast:** `Nailed it` shows a "no repair needed" message. For `Again`/`Shaky`, the UI predicts a repair date using the same +1/+2 delay and appends "if before your exam" when that date is past `examDate` (`App.tsx:294-305`). The toast does not verify that the engine actually placed a repair (for example, when an archived/past-exam topic or a shorter custom horizon prevents it); see finding **A-8** in the review.
-- **Missing topic/session safety:** `handleCheckInSubmit` returns without changes if the session or its topic cannot be found (`App.tsx:252-255`). `CheckInModal` is only opened from an existing session.
+- **Toast:** `Nailed it` shows a "no repair needed" message. For `Again`/`Shaky`, the UI predicts a repair date using the same +1/+2 delay and appends "if before your exam" when that date is past `examDate` (`App.tsx:314-320`). The toast does not verify that the engine actually placed a repair: with `examDate` set to the repair date itself, for example, the engine skips the repair because it falls after the exam, yet the toast still says one was added "if before your exam"; a shorter custom horizon has the same issue. See finding **A-8** in the review.
+- **Missing topic/session safety:** `handleCheckInSubmit` returns without changes if the session or its topic cannot be found (`App.tsx:267-270`). `CheckInModal` is only opened from an existing session.
 
 ---
 
@@ -499,14 +499,14 @@ Details (`src/components/CheckInModal.tsx`, `src/App.tsx:249-308`):
 - `getStorage()` catches access errors (private mode, blocked storage, SSR/no `window`) and returns `null`.
 - **`loadState()` (`storage.ts:21-32`)** never throws. Missing, blank, unreadable, malformed, or schema-invalid data returns `null`, which sends the UI to the Welcome screen. There is no recovery prompt or error report on load.
 - **`saveState()` (`storage.ts:35-43`)** writes the serialized state immediately without running validation, and swallows storage failures. There is no debounce, quota handling, or user-facing "could not save" message.
-- **Persistence effect:** `useEffect(() => { if (state) saveState(state); }, [state])` at `src/App.tsx:103-106`; welcome/import/reset/sample handlers write or clear immediately as well.
+- **Persistence effect:** `useEffect(() => { if (state) saveState(state); }, [state])` at `src/App.tsx:118-121`; welcome/import/reset/sample handlers write or clear immediately as well.
 - **Clear:** `clearState()` removes `revisit:v1`; reset also removes `revisit:ui` and resets in-memory state.
 
-`saveState` still writes without validating and swallows failures (open suggestion **A-9**), so a future engine defect could in principle save state that strict load validation later rejects. The former duplicate-id defect (**A-1**) that reached this path is fixed, and the current engine output is covered by regression tests ensuring it passes validation.
+`saveState` writes without validating and swallows failures; this is a hardening opportunity noted alongside **A-9**, since a future engine defect could in principle save state that load validation later rejects. The former duplicate-id defect (**A-1**) that reached this path is fixed, and the current engine output is covered by regression tests ensuring it passes validation.
 
 ### 7.2 Validation (`src/lib/validation.ts`)
 
-`parseAppState(value)` returns `{ ok: true, state } | { ok: false, errors: string[] }`. `parseAppStateJson(raw)` adds JSON parsing and friendly messages for empty or malformed files (`validation.ts:432-451`).
+`parseAppState(value)` returns `{ ok: true, state } | { ok: false, errors: string[] }`. `parseAppStateJson(raw)` adds JSON parsing and friendly messages for empty or malformed files (`validation.ts:436-451`).
 
 Validation rules in practice:
 
@@ -515,7 +515,7 @@ Validation rules in practice:
 | Root | Must be a JSON object; `version` must be exactly `1`; `topics`, `sessions`, `checkIns` arrays and `settings` object must exist. |
 | Dates | `isValidDateString` accepts `YYYY-MM-DD` and verifies a real calendar day, including leap-year rules. |
 | Times in settings | `isValidTimeString` requires `HH:MM` with hours `00..23` and minutes `00..59`. |
-| Unique ids | Duplicate `Topic.id`, `Session.id`, or `CheckIn.id` within its own array is an error. Sessions check duplicates at `validation.ts:186-193` (error text at line 190). |
+| Unique ids | Duplicate `Topic.id`, `Session.id`, or `CheckIn.id` within its own array is an error. Sessions check duplicates at `validation.ts:186-193` (error text at line 190), check-ins at `validation.ts:287-294`, and topics in `parseTopics`. |
 | Topic fields | Non-empty `id`, `name`, `subject`; valid `examDate`; integer `difficulty` and `confidence` in `1..5`; `createdAt` must be a non-empty string (not parsed as a date); optional `archived` boolean. |
 | Session fields | Non-empty `id`, `topicId`; valid `date`; finite `startMinute` in `0..1439`; finite `duration` in `1..240`; `kind` `learn`/`revisit`; integer `pass` in `0..4`; boolean `completed`; optional string `completedAt`; optional `recall` in `again`/`shaky`/`nailed`; optional positive finite `actualMinutes`; optional string `repairFor`; optional boolean `started`. |
 | Check-in fields | Non-empty `id`, `topicId`; valid `date`; `recall` in `again`/`shaky`; finite `minutes >= 0`. |
@@ -526,23 +526,25 @@ Validation rules in practice:
 
 Notable validation boundaries (also listed as finding **A-9** in the review):
 
-- `startMinute` and `duration` are only required to be finite numbers in range, not integers.
-- `createdAt` / `completedAt` are not parsed or range-checked.
+- `startMinute` and `duration` are only required to be finite numbers in range, not integers (`validation.ts:205-213`).
+- `createdAt` / `completedAt` are only checked to be non-empty strings, not parsed or range-checked (`validation.ts:145-148`, `:230`).
+- `actualMinutes` has no upper bound (`validation.ts:237-243`), and check-in `minutes` accepts any finite non-negative value with no upper bound (`validation.ts:311-314`).
 - `duration` up to 240 minutes and `startMinute` up to 1439 can describe a session that ends after midnight; the validator only checks the start.
+- Orphan `topicId` values in sessions/check-ins are accepted (`validation.ts:195-198`, `:296-299`), as the orphan-tolerance test documents.
 - `saveState()` does not call this validator.
 
 ### 7.3 Backup export, import, and schema evolution
 
-- **Export backup:** `SettingsModal.handleExport` calls `serializeState(state)` (`JSON.stringify(state, null, 2)`) and downloads it as `revisit-backup-${today}.json` with MIME `application/json` (`SettingsModal.tsx:141-144`).
-- **Import backup:** hidden file input (`accept=".json,application/json"`) → `FileReader.readAsText` → `parseImportedState(raw)` (`storage.ts:61-70`) → `window.confirm('Replace your current plan with this backup?')` → `onImport(imported)` → `setState(imported); saveState(imported)` (`SettingsModal.tsx:146-166`, `App.tsx:325-333`). Errors are shown inline in the modal, prefixed with `"That file doesn't look like a Revisit backup."` and the first validation issue.
-- Import is **replace, not merge**, and it installs the validated session array without immediately replanning. This keeps a backup faithful to what was exported; the next user action that replans will regenerate incomplete today/future sessions.
+- **Export backup:** `SettingsModal.handleExport` calls `serializeState(state)` (`JSON.stringify(state, null, 2)`) and downloads it as `revisit-backup-${today}.json` with MIME `application/json` (`SettingsModal.tsx`, `handleExport`).
+- **Import backup:** hidden file input (`accept=".json,application/json"`) → `FileReader.readAsText` → `parseImportedState(raw)` (`storage.ts:61-70`) → `window.confirm('Replace your current plan with this backup?')` → `onImport(imported)` → `setState(imported); saveState(imported)` (`SettingsModal.tsx`, `App.tsx:340-348`). Errors are shown inline in the modal, prefixed with `"That file doesn't look like a Revisit backup."` and the first validation issue.
+- Import is **replace, not merge**, and it installs the validated session array without immediately replanning. This keeps a backup faithful to what was exported; the next user action that replans will regenerate incomplete today/future sessions. However, the automatic rollover effect only depends on `[today, energy]` (`App.tsx:108-116`), so importing an old backup while the app stays open does **not** roll it forward until the next day change, reload, or a later replanning action (open finding **A-11**).
 - **Migration policy:** `AppState.version` is literal `1`. Validation rejects any other version, and there is no migration layer or version-upgrade function. `loadState` treats a future/legacy schema as invalid and returns `null`; a backup exported with another version is rejected with a validation error. For any future schema change, add an explicit migration function *before* tightening validation, or users' existing `revisit:v1` data will silently disappear from the UI. The manual JSON backup is currently the only escape hatch.
 
 ---
 
 ## 8. Calendar export (`src/lib/ics.ts`)
 
-`buildIcs(sessions, topics, settings, today = todayId(), now = new Date())` produces an RFC 5545–style `text/calendar` string. It is pure with respect to its arguments; `App.tsx` calls it with today's date and downloads `revisit-plan.ics` with MIME `text/calendar;charset=utf-8` (`src/App.tsx:359-364`).
+`buildIcs(sessions, topics, settings, today = todayId(), now = new Date())` produces an RFC 5545–style `text/calendar` string. It is pure with respect to its arguments; `App.tsx` calls it with today's date and downloads `revisit-plan.ics` with MIME `text/calendar;charset=utf-8` (`src/App.tsx:374-379`).
 
 ### Selection and ordering
 
@@ -579,7 +581,7 @@ Calendar-level lines are `BEGIN:VCALENDAR`, `VERSION:2.0`, `PRODID:-//Revisit//S
 
 ## 9. UI architecture and component map
 
-`src/App.tsx` renders either `Welcome` (when `state === null`) or `Shell` with the active view. Modals are rendered conditionally at the App level; `Toast` is mounted both for the welcome screen and the shell, keyed by toast id so repeated messages restart their timer (`App.tsx:366-465`).
+`src/App.tsx` renders either `Welcome` (when `state === null`) or `Shell` with the active view. Modals are rendered conditionally at the App level; `Toast` is mounted both for the welcome screen and the shell, keyed by toast id so repeated messages restart their timer (`App.tsx:383-477`).
 
 ```mermaid
 flowchart TD
@@ -625,7 +627,7 @@ flowchart TD
 - **Immutable updates:** handlers use spreads / `map` / filter to construct new arrays and objects; `generateSchedule` returns preserved session references but new generated objects.
 - **Callbacks up, data down:** views receive `state` plus narrow callbacks such as `onSave`, `onArchiveTopic`, `onStartRecall(sessionId)`, and `onImport(importedState)`.
 - **View-local UI state:** filters in `TopicsView` / `LibraryView`, form drafts in modals, and the check-in timer/scratchpad stay local and are intentionally not persisted.
-- **Energy:** stored under `revisit:ui` with `view`; changing energy triggers `replan` using the new energy and persists both state and UI prefs (`App.tsx:165-171`).
+- **Energy:** stored under `revisit:ui` with `view`; changing energy triggers `replan` using the new energy and persists both state and UI prefs (`App.tsx:180-186`).
 - **Time:** `now` ticks every 60 seconds; `today` is derived as a local date id from `now`. Views that display relative time consume `today`/`now` as props rather than calling the clock in render helpers, which keeps rendering predictable.
 
 ### 9.2 Styling and responsive layout
@@ -643,7 +645,7 @@ Responsive rules use max-width media queries at breakpoints including **1240px, 
 ### 9.3 Accessibility
 
 - **Semantics:** landmarks (`header`, `main`, `nav`, `footer`), labelled sections via `aria-labelledby`, real `<button>` elements for actions, and visible text labels for form fields.
-- **Modal dialog (`ui.tsx:346-432`):** rendered through a portal to `document.body`; has `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, and `tabIndex={-1}`. On mount it locks body scroll, saves the previously focused element, and focuses `[data-autofocus]`, else the first focusable element, else the panel. A capture-phase `keydown` listener closes on `Escape` (with `preventDefault`/`stopPropagation`), traps `Tab`/`Shift+Tab` within the panel (wrapping first ↔ last, or keeping focus on the panel when empty), and restores body overflow, removes the listener, and returns focus to the previous element if it is still connected. The backdrop closes on mouse-down. `onClose` is read through a ref so the mount-only effect does not go stale.
+- **Modal dialog (`ui.tsx:349-432`):** rendered through a portal to `document.body`; has `role="dialog"`, `aria-modal="true"`, `aria-labelledby`, and `tabIndex={-1}`. On mount it locks body scroll, saves the previously focused element, and focuses `[data-autofocus]`, else the first focusable element, else the panel. A capture-phase `keydown` listener closes on `Escape` (with `preventDefault`/`stopPropagation`), traps `Tab`/`Shift+Tab` within the panel (wrapping first ↔ last, or keeping focus on the panel when empty), and restores body overflow, removes the listener, and returns focus to the previous element if it is still connected. The backdrop closes on mouse-down. `onClose` is read through a ref so the mount-only effect does not go stale.
 - **Close buttons:** `ModalCloseButton` supplies an accessible name and icon is `aria-hidden`.
 - **Live regions:** check-in timer/status and repair hints use `aria-live` / `role="status"`; toast messages are announced via the shared `Toast` component.
 - **Reduced motion & focus styling:** `prefers-reduced-motion` support in CSS; `:focus-visible` outlines for controls, including range inputs and day chips.
@@ -659,7 +661,6 @@ Responsive rules use max-width media queries at breakpoints including **1240px, 
 - `src/test/setup.ts` installs `@testing-library/jest-dom`, runs `cleanup()` and clears `localStorage`/`sessionStorage` after each test, and stubs `window.matchMedia`, `Element.prototype.scrollIntoView`, and `Element.prototype.scrollTo` for jsdom.
 - Most tests live in the **pure domain layer** (`dates`, `engine`, `ics`, `sampleData`, `storage`), which is where correctness matters most for a deterministic scheduler and local persistence.
 - **`src/test/app.test.tsx`** adds 17 full-app integration tests using React Testing Library and `@testing-library/user-event`, rendering the real `<App />` against jsdom's `localStorage`: welcome and sample/fresh flows, remount persistence, rolling a stale plan forward on a new day, energy replanning, every recall outcome and repair, topic add/edit/archive/delete, settings validation and reset, backup and `.ics` downloads, invalid and valid imports, library filtering and navigation.
-- `src/test/setup.ts` installs `@testing-library/jest-dom`, runs `cleanup()` and clears storage after each test, and stubs `matchMedia`, `scrollIntoView` and `scrollTo`.
 
 ### 10.2 Baseline run
 
@@ -700,6 +701,7 @@ Established by the suite:
 - Formula and boundary behaviour of dates and gaps, including leap years and inclusive horizon boundaries.
 - Preservation of completed and past sessions, repair deduplication for preserved repairs, exam/horizon cutoffs, tier ordering, priority scores, round-robin interleaving, capacity limits, one session per topic per day, unique session ids under collisions, midnight-safe placement with spill-forward, preserved-session capacity/slot accounting, and deterministic output.
 - Full-app interaction flows in jsdom through `App` (welcome/sample/fresh, persistence, roll-forward, energy replan, all recall outcomes and repairs, topics, settings, backup/`.ics` downloads, import validation, library, navigation).
+- One important negative result: importing an old backup is *not* rolled forward immediately (A-11); no test covers that branch yet.
 - Strict validation of imported/saved `AppState`, duplicate-id rejection, friendly error messages, orphan tolerance, and defensive storage reads.
 - ICS escaping, 75-octet folding without splitting multi-byte characters, CRLF line endings, floating local times, midnight rollover, and filtering/sorting.
 
@@ -707,7 +709,7 @@ Not established by the current suite:
 
 - `app.test.tsx` mounts the whole `App`, not individual views/modals in isolation; modal focus trapping, Escape handling and screen-reader announcements are still verified only by reading code and the manual/headless browser QA checklist in [`docs/QA.md`](QA.md).
 - No committed browser-level end-to-end suite (Playwright/Cypress) across Chrome/Firefox/Safari, no visual regression tests, no calendar-client import test, and no automated accessibility audit (axe). A separate headless-Chrome QA pass covered responsive overflow at 1440/1280/1024/768/390/360 px, interactive flows and the stale-plan roll-forward; see [`docs/QA.md`](QA.md).
-- Validation accepts a few shapes that the engine/UI never emit (e.g., fractional `startMinute` or `duration`, arbitrary timestamp strings), as noted in review suggestion **A-9**.
+- Validation accepts a few shapes that the engine/UI never emit (e.g., fractional `startMinute` or `duration`, arbitrary timestamp strings, unbounded minutes, orphan check-in topic ids), as noted in review finding **A-9**.
 
 ---
 
@@ -755,30 +757,30 @@ Not established by the current suite:
 - **Local-only data:** clearing browser storage loses the plan with no automatic version history; backups are manual JSON downloads. The UI's "local-first" claim means data does not require a server, not that the app is an installable PWA; there is no service worker/offline app shell.
 - **No i18n or configurable timezone:** copy and date formatting are English, dates use the browser's local timezone, and `studyDays` labels are Monday-first in settings.
 
-### 13.2 Review findings and post-review status
+### 13.2 Review findings and current status
 
-See [`docs/REVIEW-ARCHITECT.md`](REVIEW-ARCHITECT.md) for the original evidence, reproductions and suggested fixes. **A-1 through A-5 were fixed after the review** (unique ids: `createSessionIdAllocator`; roll-forward: `[today, energy]` effect in `App.tsx`; midnight overflow: `startMinute + duration <= 1440` guard; preserved capacity: `preservedCountByDate`; horizon: shared `DEFAULT_HORIZON_DAYS`). **A-6 through A-10 remain open suggestions**, alongside two low-severity residual items recorded in the review: **A-4 residual** (the slot index assumes equal block lengths, so a shorter regenerated sitting can overlap a preserved longer sitting after an energy drop on the same day) and **A-11** (an imported old backup is validated and installed as-is, not rolled forward to the current day; the plan rolls forward on the next mount or energy change).
+See [`docs/REVIEW-ARCHITECT.md`](REVIEW-ARCHITECT.md) for the full evidence, reproductions and suggested fixes. **A-1, A-2, A-3, A-4 (original) and A-5 were fixed during the review** (unique ids: `createSessionIdAllocator`; roll-forward: `[today, energy]` effect in `App.tsx`; midnight overflow: `startMinute + duration <= 1440` guard; preserved capacity: `preservedCountByDate`; horizon: shared `DEFAULT_HORIZON_DAYS`). **No High or Medium defect remains open on this snapshot.** The open items are six Low findings (**A-4 residual**, **A-6**, **A-7**, **A-8**, **A-9**, **A-11**) and one Suggestion (**A-10**). In particular, A-4's original capacity/slot defect is fixed, but a narrower residual overlap remains when a preserved sitting is longer than the new energy's block duration; A-6 through A-9 and A-10 are hardening items rather than user-blocking defects.
 
-| Id | Severity | Summary | Status |
+| Id | Severity when found | Summary | Status |
 | --- | --- | --- | --- |
-| A-1 | **Blocking** | Replanning after a missed past incomplete session can emit duplicate session ids (preserved incomplete + regenerated canonical id), producing state that fails validation on next load/import. | **Fixed** — deterministic id allocator; regression tests added |
-| A-2 | Non-blocking (major) | The stored plan is not rolled forward on load or date rollover; `replan` runs only on explicit actions, so reopening later leaves a stale horizon and invisible past-due sessions. | **Fixed** — `App.tsx` rolls stored plans forward when `today` or energy changes |
-| A-3 | Non-blocking (major) | A late `startTime` with a full daily budget can generate `startMinute > 1439`; such a plan is rejected by the app's own validator on reload/import, and UI formatting wraps the time. | **Fixed** — midnight guard stops placement and spills candidates to later days |
-| A-4 | Non-blocking (major) | Preserved completed sessions on `today` do not consume generated capacity or time slots when replanning; newly generated sittings can overlap them and push the day over its block count. | **Fixed** — preserved sittings consume daily capacity and slot indices |
-| A-5 | Non-blocking | `PlanView` renders 14 dates (`today..today+13`) while the engine's default horizon includes 15 (`today..today+14`); a day-14 session can be planned/exported but not shown in Plan. | **Fixed** — `PlanView` renders `DEFAULT_HORIZON_DAYS + 1` = 15 dates |
-| A-6 | Suggestion | The engine trusts raw `startTime`/`dailyMinutes`; direct callers can pass invalid values that produce nonsense or `NaN`. | Open suggestion |
-| A-7 | Suggestion | Sample history timestamps are built with local getters then labelled `.000Z`, misrepresenting the instant. | Open suggestion |
-| A-8 | Suggestion | The repair toast claims a repair was added based only on `examDate`, without checking the returned schedule, and gives contradictory wording when the due date is after the exam. | Open suggestion |
-| A-9 | Suggestion | Validation/persistence hardening gaps: non-integer `startMinute`/`duration` accepted, timestamps not parsed, `saveState` does not validate or report failure, and no output-invariant check on generated schedules. | Open suggestion |
-| A-10 | Suggestion | Contract hygiene: unused `Session.started` field and ignored selector parameters (`_today`, `_checkIns`). | Open suggestion |
-| A-4 residual | Low | The slot index counts sittings rather than tracking preserved end times, so after completing a longer (Deep) sitting and switching to a shorter (Light) energy on the same day, the first regenerated sitting can overlap the preserved one. | Open — suggested cursor fix in review |
-| A-11 | Low | An imported old backup is installed as-is without rolling its plan forward to today; it rolls forward on the next mount or energy change. | Open suggestion |
+| A-1 | High | Replanning after a missed past incomplete session could emit duplicate session ids (preserved incomplete + regenerated canonical id), producing state that fails validation on next load/import. | **Fixed** — deterministic id allocator; regression tests added |
+| A-2 | Medium | The stored plan was not rolled forward on load or date rollover; `replan` ran only on explicit actions, so reopening later left a stale horizon and invisible past-due sessions. | **Fixed** — `App.tsx` rolls stored plans forward when `today` or energy changes |
+| A-3 | Medium | A late `startTime` with a full daily budget could generate `startMinute > 1439`; such a plan was rejected by the app's own validator on reload/import, and UI formatting wrapped the time. | **Fixed** — midnight guard stops placement and spills candidates to later days |
+| A-4 | Medium → Low | Preserved completed sessions on `today` did not consume generated capacity or time slots when replanning; newly generated sittings could overlap them and push the day over its block count. The original defect is fixed, but a narrower overlap remains when a longer preserved sitting is followed by shorter regenerated blocks. | **Original fixed; residual case open (Low)** — preserved sittings consume daily capacity and slot indices |
+| A-5 | Medium | `PlanView` rendered 14 dates (`today..today+13`) while the engine's default horizon includes 15 (`today..today+14`); a day-14 session could be planned/exported but not shown in Plan. | **Fixed** — `PlanView` renders `DEFAULT_HORIZON_DAYS + 1` = 15 dates |
+| A-6 | Low | The engine trusts raw `startTime`/`dailyMinutes`; direct callers can pass invalid values (`09:99`, `25:99`, `NaN`) that produce nonsense or no sessions. Normal UI paths are protected by the settings clamp and validator. | Open |
+| A-7 | Low | Sample history timestamps are built with local wall-clock getters then labelled `.000Z`, misrepresenting the instant outside UTC. | Open |
+| A-8 | Low | The repair toast claims a repair was added based only on `examDate`, without checking whether the engine actually placed one; when the due date is after the exam the wording is contradictory. | Open |
+| A-9 | Low | Backup validation accepts fractional `startMinute`/`duration`, malformed or arbitrary timestamps, unbounded `actualMinutes`/check-in minutes, and orphan `topicId` values. (`saveState` also writes without validating or reporting failure, noted alongside this item.) | Open |
+| A-10 | Suggestion | Contract hygiene: unused `Session.started?` field, ignored selector parameters (`_today`, `_checkIns`), and stale `pass` comment in `types.ts`. | Open |
+| A-4 residual | Low | The slot index counts sittings rather than tracking preserved end times, so after completing a longer (Deep, 35 min) sitting and switching to a shorter (Light, 15 min) energy on the same day, the first regenerated sitting can overlap the preserved one. | Open — suggested cursor fix in review |
+| A-11 | Low | An imported old backup is installed as-is without rolling its plan forward to today; it rolls forward on the next day change, reload, or energy change, but not on import itself. | Open |
 
 ### 13.3 Remaining next steps
 
-Implemented after the review: **A-1 to A-5** (unique ids, roll-forward on date change, midnight guard, preserved-session capacity/slots, shared 15-date horizon with `PlanView`) and **17 React Testing Library integration tests** covering the check-in → repair → replan loop, settings/import/export, topic archive/delete, downloads, library filters, navigation and rolling a stale plan forward on mount.
+Implemented during the review: **A-1, A-2, A-3, the original A-4, and A-5** (unique ids, roll-forward on date change, midnight guard, preserved-session capacity/slots, shared 15-date horizon with `PlanView`) and **17 React Testing Library integration tests** covering the check-in → repair → replan loop, settings/import/export, topic archive/delete, downloads, library filters, navigation and rolling a stale plan forward on mount.
 
-Still open (suggestions from the review):
+Still open:
 
 1. **Engine/persistence boundary protection** for direct-call inputs (A-6) and tighter validation/save feedback (A-9), ideally with a pre-save invariant check and a clear user-visible failure if a generated plan could not be saved.
 2. **Slot cursor for mixed-duration days (A-4 residual):** track the latest preserved end minute per date and start each regenerated slot at `max(dayStartMinute + (preservedOnDay + placedToday) * (duration + 5), latestPreservedEndMinute + SESSION_GAP_MINUTES + placedToday * (duration + 5))` so an energy drop cannot overlap a preserved longer sitting; add a Deep → Light same-day regression test.
